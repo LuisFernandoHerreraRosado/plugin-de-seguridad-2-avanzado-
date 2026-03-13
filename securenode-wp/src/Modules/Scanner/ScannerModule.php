@@ -5,7 +5,7 @@ namespace SecureNode\Modules\Scanner;
 use SecureNode\Common\AbstractModule;
 
 /**
- * Módulo de Escaneo de Seguridad
+ * Módulo de Escaneo de Seguridad Avanzado
  */
 class ScannerModule extends AbstractModule {
 
@@ -18,54 +18,67 @@ class ScannerModule extends AbstractModule {
     }
 
     public function init() {
-        // Registrar tareas programadas para el escaneo
         add_action('securenode_scheduled_scan', [$this, 'run_full_scan']);
     }
 
-    /**
-     * Ejecuta un escaneo completo del sitio
-     */
     public function run_full_scan() {
+        $findings = $this->scan_directory(ABSPATH);
+
         $results = [
             'timestamp' => current_time('mysql'),
-            'core_integrity' => $this->check_core_integrity(),
-            'malware_found' => $this->scan_files_for_malware(),
-            'vulnerabilities' => $this->check_vulnerabilities(),
+            'files_scanned' => count($findings['scanned']),
+            'threats_found' => count($findings['threats']),
+            'details' => $findings['threats']
         ];
 
         update_option('securenode_last_scan_results', $results);
 
-        // Log del evento
         do_action('securenode_log_event', [
             'module' => $this->get_id(),
-            'message' => __('Escaneo completo finalizado', 'securenode-wp'),
-            'severity' => 'info'
+            'severity' => count($findings['threats']) > 0 ? 'critical' : 'info',
+            'message' => sprintf(__('Escaneo completado. Archivos analizados: %d. Amenazas encontradas: %d', 'securenode-wp'), count($findings['scanned']), count($findings['threats']))
         ]);
 
         return $results;
     }
 
-    /**
-     * Verifica la integridad de los archivos del core de WP
-     */
-    private function check_core_integrity() {
-        // En una implementación real, compararía hashes con la API de WordPress.org
-        return ['status' => 'clean', 'modified_files' => []];
-    }
+    private function scan_directory($dir) {
+        $threats = [];
+        $scanned = [];
 
-    /**
-     * Escanea archivos en busca de patrones sospechosos (malware)
-     */
-    private function scan_files_for_malware() {
-        // Lógica de escaneo de firmas y patrones (eval, base64_decode, etc)
-        return [];
-    }
+        $it = new \RecursiveDirectoryIterator($dir, \RecursiveDirectoryIterator::SKIP_DOTS);
+        $files = new \RecursiveIteratorIterator($it, \RecursiveIteratorIterator::SELF_FIRST);
 
-    /**
-     * Revisa vulnerabilidades conocidas en plugins y temas
-     */
-    private function check_vulnerabilities() {
-        return [];
+        foreach ($files as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php') {
+                $scanned[] = $file->getPathname();
+                $content = file_get_contents($file->getPathname());
+
+                // Patrones sospechosos
+                $patterns = [
+                    'eval\s*\(' => 'Uso de eval()',
+                    'base64_decode\s*\(' => 'Uso de base64_decode()',
+                    'shell_exec\s*\(' => 'Uso de shell_exec()',
+                    'gzinflate\s*\(base64_decode' => 'Código ofuscado sospechoso',
+                    'GLOBALS\[\'\\x' => 'Posible backdoor ofuscado'
+                ];
+
+                foreach ($patterns as $pattern => $description) {
+                    if (preg_match('/' . $pattern . '/i', $content)) {
+                        $threats[] = [
+                            'file' => str_replace(ABSPATH, '', $file->getPathname()),
+                            'issue' => $description,
+                            'severity' => 'high'
+                        ];
+                    }
+                }
+            }
+
+            // Límite para evitar timeouts en el entorno de demo
+            if (count($scanned) > 500) break;
+        }
+
+        return ['scanned' => $scanned, 'threats' => $threats];
     }
 
     public function activate() {

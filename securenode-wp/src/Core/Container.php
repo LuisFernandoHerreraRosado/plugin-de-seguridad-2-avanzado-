@@ -52,9 +52,12 @@ class Container {
      */
     private function load_modules() {
         $modules_to_load = [
-            'hardening' => \SecureNode\Modules\Hardening\HardeningModule::class,
-            'scanner'   => \SecureNode\Modules\Scanner\ScannerModule::class,
-            'logs'      => \SecureNode\Modules\Logs\LoggerModule::class,
+            'hardening'        => \SecureNode\Modules\Hardening\HardeningModule::class,
+            'scanner'          => \SecureNode\Modules\Scanner\ScannerModule::class,
+            'logs'             => \SecureNode\Modules\Logs\LoggerModule::class,
+            'firewall'         => \SecureNode\Modules\Firewall\FirewallModule::class,
+            'login_protection' => \SecureNode\Modules\Auth\LoginProtectionModule::class,
+            'backups'          => \SecureNode\Modules\Backups\BackupModule::class,
         ];
 
         foreach ($modules_to_load as $id => $class) {

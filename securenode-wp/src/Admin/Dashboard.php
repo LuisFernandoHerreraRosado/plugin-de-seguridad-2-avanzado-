@@ -10,6 +10,9 @@ class Dashboard {
     public function register() {
         add_action('admin_menu', [$this, 'add_menu_pages']);
         add_action('admin_enqueue_scripts', [$this, 'enqueue_assets']);
+        add_action('admin_post_securenode_save_settings', [$this, 'handle_save_settings']);
+        add_action('admin_post_securenode_rotate_api_keys', [$this, 'handle_rotate_keys']);
+        add_action('wp_ajax_securenode_run_scan', [$this, 'handle_ajax_scan']);
     }
 
     public function add_menu_pages() {
@@ -67,6 +70,10 @@ class Dashboard {
 
         wp_enqueue_style('securenode-admin-css', SECURENODE_URL . 'assets/css/admin-style.css', [], SECURENODE_VERSION);
         wp_enqueue_script('securenode-admin-js', SECURENODE_URL . 'assets/js/admin-script.js', ['jquery'], SECURENODE_VERSION, true);
+
+        wp_localize_script('securenode-admin-js', 'securenode_admin_vars', [
+            'nonce' => wp_create_nonce('securenode_admin_ajax')
+        ]);
     }
 
     public function render_dashboard() {
@@ -87,6 +94,45 @@ class Dashboard {
 
     public function render_settings() {
         $this->load_template('settings');
+    }
+
+    public function handle_save_settings() {
+        if (!current_user_can('manage_options')) return;
+
+        $module = $_POST['module'] ?? '';
+        check_admin_referer('securenode_save_' . $module);
+
+        $settings = $_POST['settings'] ?? [];
+        // Sanitización básica (en un sistema real sería más exhaustiva por campo)
+        $sanitized_settings = array_map('sanitize_text_field', $settings);
+
+        update_option('securenode_settings_' . $module, $sanitized_settings);
+
+        wp_redirect(add_query_arg('message', '1', wp_get_referer()));
+        exit;
+    }
+
+    public function handle_rotate_keys() {
+        if (!current_user_can('manage_options')) return;
+        check_admin_referer('securenode_rotate_keys');
+
+        $auth = new \SecureNode\Api\Auth();
+        $auth->rotate_credentials();
+
+        wp_redirect(add_query_arg('message', '2', wp_get_referer()));
+        exit;
+    }
+
+    public function handle_ajax_scan() {
+        check_ajax_referer('securenode_admin_ajax', 'nonce');
+        if (!current_user_can('manage_options')) wp_send_json_error();
+
+        $scanner = \SecureNode\Core\Container::get_instance()->get_module('scanner');
+        if ($scanner) {
+            $results = $scanner->run_full_scan();
+            wp_send_json_success($results);
+        }
+        wp_send_json_error();
     }
 
     private function load_template($name) {
